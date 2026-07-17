@@ -16,8 +16,8 @@ export const siteConfig = {
   },
   nav: [
     { label: "works", href: "/" },
-    { label: "play", href: "/play" },
-    { label: "info", href: "/info" },
+    { label: "about", href: "/play" },
+    { label: "contact", href: "/info" },
   ],
 } as const;
 

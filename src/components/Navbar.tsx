@@ -16,7 +16,7 @@ const PANEL_MAX_WIDTH = 520;
 const PANEL_MAX_HEIGHT = 620;
 const PANEL_MIN_WIDTH = 280;
 const PANEL_MIN_HEIGHT = 420;
-const PANEL_MARGIN_X = 32;
+const PANEL_MARGIN_X = 50;
 const PANEL_MARGIN_Y = 64;
 const PILL_SIZE = { width: 96, height: 48 };
 const PANEL_RADIUS = 20;
@@ -107,7 +107,7 @@ export function Navbar() {
 
         // 1. Radius resolves first & fast, so the shape looks "clean"
         //    before it starts stretching into the panel size.
-        tl.to(container, { borderRadius: PANEL_RADIUS, duration: 0.25, ease: "power2.out" }, 0)
+        tl.to(container, { borderRadius: PANEL_RADIUS, duration: 0, ease: "sine.out" }, 0)
           // 2. Size grows with a slight bounce/overshoot on top of the
           //    already-settled radius.
           .to(
@@ -121,8 +121,8 @@ export function Navbar() {
           .to(panel, { opacity: 1, duration: 0.3, ease: "power2.out" }, 0.32)
           .fromTo(
             panel.querySelectorAll("[data-menu-item]"),
-            { y: -24, opacity: 0 },
-            { y: 0, opacity: 1, duration: 0.45, stagger: 0.1, ease: "power3.out" },
+            { y: -24,x: 15, opacity: 0 },
+            { y: 0,x: 0, opacity: 1, duration: 0.45, stagger: 0.1, ease: "power1.out" },
             0.4
           );
       } else {
@@ -233,7 +233,7 @@ export function Navbar() {
           >
             <a
               href={`mailto:${siteConfig.email}`}
-              className="text-sm text-black"
+              className="text-md font-semibold tracking-[-0.08em] text-black/90"
             >
               {siteConfig.email}
             </a>
@@ -242,9 +242,9 @@ export function Navbar() {
                <a 
                   key={i}
                   href="#"
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-black text-white transition-opacity hover:opacity-80"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-black text-white transition-opacity hover:opacity-80"
                 >
-                  <Icon size={16} />
+                  <Icon size={14} />
                 </a>
               ))}
             </div>
