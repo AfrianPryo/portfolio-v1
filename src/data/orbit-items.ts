@@ -12,5 +12,6 @@ export const orbitItems: OrbitItem[] = [
   { id: "project-3", src: "/images/orbit/project-3.jpg", alt: "Project 3" },
   { id: "project-4", src: "/images/orbit/project-4.jpg", alt: "Project 4" },
   { id: "project-5", src: "/images/orbit/project-5.jpg", alt: "Project 5" },
+  { id: "project-6", src: "/images/orbit/project-6.jpg", alt: "Project " },
 ];
 

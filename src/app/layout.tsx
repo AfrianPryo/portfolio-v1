@@ -4,6 +4,7 @@ import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 // import { Footer } from "@/components/Footer";
 import { siteConfig } from "@/data/site-config";
+import { CursorFollower } from "@/components/CursorFollower";
 
 const manrope = Manrope({
   subsets: ["latin"],
@@ -21,6 +22,8 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${manrope.variable} font-sans bg-black text-white antialiased`}>
+        <CursorFollower />
+        {children}
         <Navbar />
         {children}
         {/* <Footer /> */}

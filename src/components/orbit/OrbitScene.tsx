@@ -1,16 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { gsap } from "@/lib/gsap";
 import { OrbitCard } from "./OrbitCard";
+import { orbitItems, type OrbitItem } from "@/data/orbit-items";
 
 export interface OrbitState {
   y: number;
 }
 
-const DUMMY_COLORS = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#8b5cf6", "#ec4899"];
+export interface ParallaxState {
+  tiltXOffset: number;
+  tiltZOffset: number;
+  translateX: number;
+  translateY: number;
+}
 
 const FOV = 32;
 const MIN_OPACITY = 0.28;
@@ -18,17 +24,21 @@ const CAMERA_MARGIN = 1.25;
 
 interface OrbitGroupProps {
   orbitState: React.MutableRefObject<OrbitState>;
+  parallax: React.MutableRefObject<ParallaxState>;
+  items: OrbitItem[];
   count: number;
   radius: number;
   cardHeight: number;
   coverage: number;
   orbitTiltX: number;
   orbitTiltZ: number;
-  centerOffset: [number, number, number]; // ← baru: [x, y, z]
+  centerOffset: [number, number, number];
 }
 
 function OrbitGroup({
   orbitState,
+  parallax,
+  items,          // ← wajib didestructure, sebelumnya hilang
   count,
   radius,
   cardHeight,
@@ -41,21 +51,34 @@ function OrbitGroup({
   const spinGroupRef = useRef<THREE.Group>(null);
   const angleStep = (Math.PI * 2) / count;
 
+  const baseTiltX = THREE.MathUtils.degToRad(orbitTiltX);
+  const baseTiltZ = THREE.MathUtils.degToRad(orbitTiltZ);
+
   useEffect(() => {
     const tiltGroup = tiltGroupRef.current;
     if (!tiltGroup) return;
-    tiltGroup.rotation.x = THREE.MathUtils.degToRad(orbitTiltX);
-    tiltGroup.rotation.z = THREE.MathUtils.degToRad(orbitTiltZ);
-    tiltGroup.position.set(...centerOffset); // ← posisi pusat orbit
-  }, [orbitTiltX, orbitTiltZ, centerOffset]);
+    tiltGroup.rotation.x = baseTiltX;
+    tiltGroup.rotation.z = baseTiltZ;
+    tiltGroup.position.set(...centerOffset);
+  }, [baseTiltX, baseTiltZ, centerOffset]);
 
   useFrame(() => {
+    const tiltGroup = tiltGroupRef.current;
     const spinGroup = spinGroupRef.current;
-    if (!spinGroup) return;
+    if (!tiltGroup || !spinGroup) return;
 
-    // hanya rotation.y yang berubah tiap frame, di group TERPISAH dari tilt
+    const p = parallax.current;
+
+    tiltGroup.rotation.x = baseTiltX + THREE.MathUtils.degToRad(p.tiltXOffset);
+    tiltGroup.rotation.z = baseTiltZ + THREE.MathUtils.degToRad(p.tiltZOffset);
+
+    tiltGroup.position.set(
+      centerOffset[0] + p.translateX,
+      centerOffset[1] + p.translateY,
+      centerOffset[2]
+    );
+
     spinGroup.rotation.y = orbitState.current.y;
-
     spinGroup.children.forEach((mesh, i) => {
       const worldAngle = i * angleStep + orbitState.current.y;
       const facing = (Math.cos(worldAngle) + 1) / 2;
@@ -67,16 +90,13 @@ function OrbitGroup({
   useEffect(() => {
     const spinGroup = spinGroupRef.current;
     if (!spinGroup) return;
-
     gsap.set(
       spinGroup.children.map((m) => m.scale),
       { x: 0.6, y: 0.6, z: 0.6 }
     );
     spinGroup.children.forEach((mesh, i) => {
       gsap.to(mesh.scale, {
-        x: 1,
-        y: 1,
-        z: 1,
+        x: 1, y: 1, z: 1,
         duration: 1,
         delay: i * 0.08,
         ease: "power3.out",
@@ -87,17 +107,21 @@ function OrbitGroup({
   return (
     <group ref={tiltGroupRef}>
       <group ref={spinGroupRef}>
-        {Array.from({ length: count }).map((_, i) => (
-          <OrbitCard
-            key={i}
-            index={i}
-            count={count}
-            radius={radius}
-            cardHeight={cardHeight}
-            coverage={coverage}
-            color={DUMMY_COLORS[i % DUMMY_COLORS.length]}
-          />
-        ))}
+        {Array.from({ length: count }).map((_, i) => {
+          const item = items[i % items.length]; // ← aman walau count > items.length
+          return (
+            <OrbitCard
+              key={item?.id ?? i}
+              index={i}
+              count={count}
+              radius={radius}
+              cardHeight={cardHeight}
+              coverage={coverage}
+              src={item?.src ?? ""}
+              alt={item?.alt ?? ""}
+            />
+          );
+        })}
       </group>
     </group>
   );
@@ -105,6 +129,8 @@ function OrbitGroup({
 
 interface OrbitSceneProps {
   orbitState: React.MutableRefObject<OrbitState>;
+  parallax: React.MutableRefObject<ParallaxState>;
+  items?: OrbitItem[];        // ← baru
   count: number;
   radius?: number;
   cardHeight?: number;
@@ -112,11 +138,13 @@ interface OrbitSceneProps {
   orbitTiltX?: number;
   orbitTiltZ?: number;
   zoom?: number;
-  centerOffset?: [number, number, number]; // ← baru
+  centerOffset?: [number, number, number];
 }
 
 export function OrbitScene({
   orbitState,
+  parallax,
+  items = orbitItems,         // ← default sama seperti di Hero.tsx
   count,
   radius = 5.5,
   cardHeight = 2.6,
@@ -124,7 +152,7 @@ export function OrbitScene({
   orbitTiltX = 28,
   orbitTiltZ = -18,
   zoom = 1.6,
-  centerOffset = [0, 0, 0], // ← default: pusat kanvas
+  centerOffset = [0, 0, 0],
 }: OrbitSceneProps) {
   const cameraDistance = useMemo(() => {
     const arcWidth = ((Math.PI * 2) / count) * coverage;
@@ -135,20 +163,28 @@ export function OrbitScene({
   }, [count, radius, coverage, zoom]);
 
   return (
-    <Canvas camera={{ position: [0, 0, cameraDistance], fov: FOV }} dpr={[1, 2]} gl={{ antialias: true, alpha: true }}>
+    <Canvas
+      camera={{ position: [0, 0, cameraDistance], fov: FOV }}
+      dpr={[1, 2]}
+      gl={{ antialias: true, alpha: true }}
+    >
       <ambientLight intensity={0.6} />
       <directionalLight position={[4, 6, 6]} intensity={1.2} />
       <directionalLight position={[-4, -2, -4]} intensity={0.4} />
-      <OrbitGroup
-        orbitState={orbitState}
-        count={count}
-        radius={radius}
-        cardHeight={cardHeight}
-        coverage={coverage}
-        orbitTiltX={orbitTiltX}
-        orbitTiltZ={orbitTiltZ}
-        centerOffset={centerOffset} // ← teruskan
-      />
+      <Suspense fallback={null}>
+        <OrbitGroup
+          orbitState={orbitState}
+          parallax={parallax}
+          items={items}
+          count={count}
+          radius={radius}
+          cardHeight={cardHeight}
+          coverage={coverage}
+          orbitTiltX={orbitTiltX}
+          orbitTiltZ={orbitTiltZ}
+          centerOffset={centerOffset}
+        />
+      </Suspense>
     </Canvas>
   );
 }

@@ -41,12 +41,26 @@ function getPanelSize() {
 
 export function Navbar() {
   const navRef = useRef<HTMLElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  // `frameRef` adalah kotak yang benar-benar menentukan layout & posisi
+  // konten (dot, close, panel) — animasinya SENGAJA tanpa overshoot/bounce
+  // supaya getBoundingClientRect() yang dipakai untuk FLIP morph selalu
+  // stabil dan tidak pernah menghasilkan celah pada klon morph.
+  const frameRef = useRef<HTMLDivElement>(null);
+  // `bgRef` murni layer visual (bg putih) yang boleh "kenyal"/overshoot;
+  // dia duduk persis di bawah frameRef dan tidak pernah dipakai untuk
+  // mengukur posisi apa pun, jadi bounce di sini aman sepenuhnya.
+  const bgRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const pillLabelRef = useRef<HTMLSpanElement>(null);
   const panelContentRef = useRef<HTMLDivElement>(null);
+  const dotRef = useRef<HTMLSpanElement>(null);
+  const closeCircleRef = useRef<HTMLSpanElement>(null);
+  const morphRef = useRef<HTMLDivElement>(null);
+  const morphGlyphRef = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const isOpenRef = useRef(false);
+  const hasMountedRef = useRef(false);
+  const [lang, setLang] = useState<"IDN" | "ENG">("IDN");
 
   useEffect(() => {
     isOpenRef.current = open;
@@ -64,17 +78,19 @@ export function Navbar() {
     },
     { scope: navRef }
   );
-  
+
   useEffect(() => {
     const handleResize = () => {
       // sidebar tertutup (masih pill) -> jangan diapa-apakan
       if (!isOpenRef.current) return;
 
-      const container = containerRef.current;
-      if (!container) return;
+      const frame = frameRef.current;
+      const bg = bgRef.current;
+      if (!frame || !bg) return;
 
       const { width, height } = getPanelSize();
-      gsap.to(container, {
+      // resize live tidak perlu efek bounce, cukup smooth & sinkron
+      gsap.to([frame, bg], {
         width,
         height,
         duration: 0.4,
@@ -87,32 +103,167 @@ export function Navbar() {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  // morph: pill <-> panel
+  // morph: pill <-> panel (dot <-> close-button morphs along with it)
   useGSAP(
     () => {
-      const container = containerRef.current;
+      const frame = frameRef.current;
+      const bg = bgRef.current;
       const overlay = overlayRef.current;
       const panel = panelContentRef.current;
       const label = pillLabelRef.current;
-      if (!container || !overlay || !panel || !label) return;
+      const dot = dotRef.current;
+      const closeCircle = closeCircleRef.current;
+      const morphEl = morphRef.current;
+      const morphGlyph = morphGlyphRef.current;
+      if (
+        !frame ||
+        !bg ||
+        !overlay ||
+        !panel ||
+        !label ||
+        !dot ||
+        !closeCircle ||
+        !morphEl ||
+        !morphGlyph
+      )
+        return;
+
+      // lewati run pertama saat mount: style awal sudah sesuai kondisi
+      // tertutup, dan lingkaran close belum ter-layout (panel masih
+      // display:none) sehingga belum ada apa pun yang valid untuk diukur.
+      if (!hasMountedRef.current) {
+        hasMountedRef.current = true;
+        return;
+      }
 
       const { width: panelWidth, height: panelHeight } = getPanelSize();
 
-      // kill any in-flight tween on the container so rapid clicks don't fight
-      gsap.killTweensOf(container);
+      // kill any in-flight tween on the frame/bg so rapid clicks don't fight
+      gsap.killTweensOf(frame);
+      gsap.killTweensOf(bg);
+      gsap.killTweensOf(morphEl);
+      gsap.killTweensOf(morphGlyph);
+
+      // helper: reposisi & ukur ulang klon morph tiap frame. Posisinya
+      // adalah interpolasi LANGSUNG antara koordinat absolut awal & akhir
+      // (bukan fraksi dikali ukuran container yang berubah) — dua nilai
+      // yang sama-sama bergerak kalau dikalikan bisa menghasilkan lintasan
+      // yang belok arah dulu (itu penyebab "titik turun dulu" kemarin).
+      // `t` sendiri diambil dari lebar FRAME (bukan bg) yang live — frame
+      // tidak pernah overshoot, jadi lintasan klon selalu mulus dan tidak
+      // pernah "kejar-kejaran" dengan bounce.
+      const trackMorphToFrame =
+        (
+          startCenterX: number,
+          startCenterY: number,
+          startSize: number,
+          startWidth: number,
+          endCenterX: number,
+          endCenterY: number,
+          endSize: number,
+          endWidth: number
+        ) =>
+        () => {
+          const liveWidth = frame.getBoundingClientRect().width;
+          const range = endWidth - startWidth || 1;
+          const t = (liveWidth - startWidth) / range;
+          const lerp = (a: number, b: number) => a + (b - a) * t;
+          const cx = lerp(startCenterX, endCenterX);
+          const cy = lerp(startCenterY, endCenterY);
+          const size = lerp(startSize, endSize);
+          gsap.set(morphEl, {
+            left: cx - size / 2,
+            top: cy - size / 2,
+            width: size,
+            height: size,
+          });
+        };
 
       if (open) {
         gsap.set(panel, { display: "flex" });
+
+        // FLIP: ukur posisi titik saat ini (First, frame di ukuran
+        // pill), lalu sesaat loncatkan frame ke ukuran panel akhir
+        // untuk mengukur di mana lingkaran close akan berada (Last),
+        // lalu kembalikan sebelum animasi jalan.
+        const dotRect = dot.getBoundingClientRect();
+        gsap.set(frame, {
+          width: panelWidth,
+          height: panelHeight,
+          borderRadius: PANEL_RADIUS,
+        });
+        const closeRect = closeCircle.getBoundingClientRect();
+        gsap.set(frame, {
+          width: PILL_SIZE.width,
+          height: PILL_SIZE.height,
+          borderRadius: PILL_RADIUS,
+        });
+
+        const onOpenUpdate = trackMorphToFrame(
+          dotRect.left + dotRect.width / 2,
+          dotRect.top + dotRect.height / 2,
+          dotRect.width,
+          PILL_SIZE.width,
+          closeRect.left + closeRect.width / 2,
+          closeRect.top + closeRect.height / 2,
+          closeRect.width,
+          panelWidth
+        );
+
+        // taruh klon morph tepat di posisi/ukuran titik, lalu sembunyikan
+        // titik asli & lingkaran close asli sampai klon selesai berpindah
+        gsap.set(morphEl, {
+          opacity: 1,
+          borderRadius: 9999,
+          left: dotRect.left,
+          top: dotRect.top,
+          width: dotRect.width,
+          height: dotRect.height,
+          rotate: 40,           // <- tambahkan ini
+        });
+        gsap.set(morphGlyph, { opacity: 0 });
+        gsap.set(closeCircle, { opacity: 0 });
+
         const tl = gsap.timeline({ defaults: { overwrite: "auto" } });
 
         // 1. Radius resolves first & fast, so the shape looks "clean"
-        //    before it starts stretching into the panel size.
-        tl.to(container, { borderRadius: PANEL_RADIUS, duration: 0, ease: "sine.out" }, 0)
-          // 2. Size grows with a slight bounce/overshoot on top of the
-          //    already-settled radius.
+        //    before it starts stretching into the panel size. Berlaku
+        //    untuk frame (clip box) & bg (visual putih) sekaligus.
+        tl.to(frame, { borderRadius: PANEL_RADIUS, duration: 0, ease: "sine.out" }, 0)
+          .to(bg, { borderRadius: PANEL_RADIUS, duration: 0, ease: "sine.out" }, 0)
+          // 2a. Frame (menentukan posisi dot/close/panel) tumbuh mulus
+          //     TANPA overshoot, supaya FLIP tetap presisi & tidak ada celah.
           .to(
-            container,
-            { width: panelWidth, height: panelHeight, duration: 1.2, ease: "back.out(0.8)" },
+            frame,
+            {
+              width: panelWidth,
+              height: panelHeight,
+              duration: 1.2,
+              ease: "power3.out",
+              onUpdate: onOpenUpdate,
+              
+            },
+            0.04
+          )
+          .to(
+            morphEl,
+            {
+              rotate: 90,              // <- besar rotasi, atur sesuka hati
+              duration: 1.2,           // samakan dengan durasi size di atas
+              ease: "power2.out",      // beda ease dari size supaya rotasi terasa organik
+            },
+            0.04                        // mulai barengan dengan size tween
+          )
+          // 2b. Bg (murni visual) boleh bounce/overshoot sebebasnya —
+          //     hanya memengaruhi tampilan warna putih, bukan posisi apa pun.
+          .to(
+            bg,
+            {
+              width: panelWidth,
+              height: panelHeight,
+              duration: 1.2,
+              ease: "back.out(0.4)",
+            },
             0.04
           )
           .to(label, { opacity: 0, duration: 0.15, ease: "power1.out" }, 0)
@@ -121,27 +272,101 @@ export function Navbar() {
           .to(panel, { opacity: 1, duration: 0.3, ease: "power2.out" }, 0.32)
           .fromTo(
             panel.querySelectorAll("[data-menu-item]"),
-            { y: -24,x: 15, opacity: 0 },
-            { y: 0,x: 0, opacity: 1, duration: 0.45, stagger: 0.1, ease: "power1.out" },
+            { y: -24, x: 15, opacity: 0 },
+            { y: 0, x: 0, opacity: 1, duration: 0.45, stagger: 0.1, ease: "power1.out" },
             0.4
-          );
+          )
+          .to(morphGlyph, { opacity: 1, duration: 0.3, ease: "power1.out" }, 0.2)
+          .set(closeCircle, { opacity: 1 }, 1.24)
+          .set(morphEl, { opacity: 0 }, 1.24);
       } else {
+        // FLIP untuk menutup: ukur lingkaran close yang sedang tampil
+        // (First, frame di ukuran panel), lalu sesaat loncatkan
+        // frame ke ukuran pill untuk mengukur di mana titik akan
+        // berada (Last), lalu kembalikan sebelum animasi jalan.
+        const closeRect = closeCircle.getBoundingClientRect();
+        gsap.set(frame, {
+          width: PILL_SIZE.width,
+          height: PILL_SIZE.height,
+          borderRadius: PILL_RADIUS,
+        });
+        const dotRect = dot.getBoundingClientRect();
+        gsap.set(frame, {
+          width: panelWidth,
+          height: panelHeight,
+          borderRadius: PANEL_RADIUS,
+        });
+
+        const onCloseUpdate = trackMorphToFrame(
+          closeRect.left + closeRect.width / 2,
+          closeRect.top + closeRect.height / 2,
+          closeRect.width,
+          panelWidth,
+          dotRect.left + dotRect.width / 2,
+          dotRect.top + dotRect.height / 2,
+          dotRect.width,
+          PILL_SIZE.width
+        );
+
+        gsap.set(morphEl, {
+          rotate: 90,
+          opacity: 1,
+          borderRadius: 9999,
+          left: closeRect.left,
+          top: closeRect.top,
+          width: closeRect.width,
+          height: closeRect.height,
+        });
+        gsap.set(morphGlyph, { opacity: 1 });
+        gsap.set(closeCircle, { opacity: 0 });
+
         const tl = gsap.timeline({ defaults: { overwrite: "auto" } });
 
         tl.to(panel, { opacity: 0, duration: 0.18, ease: "power1.in" }, 0)
-          // shrink back down with a small bounce...
+          // shrink back down — frame TANPA bounce (klon morph & posisi
+          // dot mengikuti frame ini, jadi harus mulus, tidak boleh
+          // "kelewat lalu balik" karena itu penyebab celah).
+        .to(
+          frame,
+          {
+            width: PILL_SIZE.width,
+            height: PILL_SIZE.height,
+            duration: 0.55,
+            ease: "power3.out",
+            onUpdate: onCloseUpdate,
+          },
+          0.05
+        )
+        .to(
+          morphEl,
+          {
+            rotate: 0,           // balik lagi ke 0
+            duration: 0.55,
+            ease: "power2.out",
+          },
+          0.05
+        )
+          // bg (visual putih) boleh tetap mantul kecil seperti sebelumnya.
           .to(
-            container,
-            { width: PILL_SIZE.width, height: PILL_SIZE.height, duration: 0.55, ease: "back.out(0.8)" },
+            bg,
+            {
+              width: PILL_SIZE.width,
+              height: PILL_SIZE.height,
+              duration: 0.55,
+              ease: "back.out(0.8)",
+            },
             0.05
           )
-          // ...then let the radius settle into a full pill right as the
-          // size lands, so it doesn't look like a rounded blob mid-shrink.
-          .to(container, { borderRadius: PILL_RADIUS, duration: 0.3, ease: "power2.out" }, 0.35)
+          // ...radius menyusul settle jadi pill penuh, untuk frame & bg.
+          .to(frame, { borderRadius: PILL_RADIUS, duration: 0.3, ease: "power2.out" }, 0.35)
+          .to(bg, { borderRadius: PILL_RADIUS, duration: 0.3, ease: "power2.out" }, 0.35)
           .to(overlay, { opacity: 0, duration: 0.35, ease: "power2.inOut" }, 0.05)
           .set(overlay, { pointerEvents: "none" }, 0.4)
           .to(label, { opacity: 1, duration: 0.2, ease: "power1.out" }, 0.35)
-          .set(panel, { display: "none" });
+          .set(panel, { display: "none" })
+          .to(morphGlyph, { opacity: 0, duration: 0.15, ease: "power1.in" }, 0.05)
+          .set(morphEl, { opacity: 0 }, 0.6)
+          .set(closeCircle, { opacity: 1 }, 0.6);
       }
     },
     { dependencies: [open], scope: navRef }
@@ -175,11 +400,79 @@ export function Navbar() {
         aria-hidden
       />
 
-      {/* morphing pill -> panel (same element) */}
+      {/* shared morph element: the pill's dot grows into the panel's ×
+          close button (and shrinks back) via a FLIP-style position/size
+          tween that runs in lockstep with the frame's own animation.
+          Lives outside `frame`/`bg` so it isn't clipped mid-flight. */}
       <div
-        ref={containerRef}
+        ref={morphRef}
+        aria-hidden
+        style={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          width: 0,
+          height: 0,
+          opacity: 0,
+          borderRadius: 9999,
+        }}
+        className="pointer-events-none z-[51] flex items-center justify-center bg-black"
+      >
+        <span
+          ref={morphGlyphRef}
+          style={{ opacity: 0 }}
+          className="text-3xl leading-none text-white"
+        >
+          ×
+        </span>
+      </div>
+
+      {/* language switch — sits directly to the left of the menu pill,
+          same height (h-12 = 48px) so both stay perfectly aligned */}
+      <button
+        type="button"
+        onClick={() => setLang((prev) => (prev === "IDN" ? "ENG" : "IDN"))}
+        className="fixed top-4 right-[124px] z-50 flex h-12 items-center justify-center gap-1 px-4 md:top-8 md:right-[200px]"
+        aria-label="Switch language"
+      >
+        <span
+          className={`text-sm font-[500] tracking-tight transition-colors duration-200 ${
+            lang === "IDN" ? "text-white" : "text-white/50"
+          }`}
+        >
+          IDN
+        </span>
+        <span className="text-sm text-white/50">/</span>
+        <span
+          className={`text-sm font-[500] tracking-tight transition-colors duration-200 ${
+            lang === "ENG" ? "text-white" : "text-white/50"
+          }`}
+        >
+          ENG
+        </span>
+      </button>
+
+      {/* bg layer — HANYA ini yang boleh "kenyal"/bounce. Murni visual,
+          tidak pernah dipakai untuk mengukur posisi apa pun, jadi
+          overshoot di sini tidak akan pernah bikin dot/close/label
+          melenceng. Duduk persis di bawah frame (z-index sama, urutan
+          DOM lebih dulu = di belakang). */}
+      <div
+        ref={bgRef}
+        aria-hidden
         style={{ width: PILL_SIZE.width, height: PILL_SIZE.height, borderRadius: PILL_RADIUS }}
-        className="fixed top-4 right-4 z-50 overflow-hidden bg-white shadow-2xl md:top-8 md:right-12"
+        className="fixed top-4 right-4 z-50 bg-white md:top-8 md:right-12"
+      />
+
+      {/* frame — menentukan layout & posisi konten (dot, close, panel),
+          dan menjadi acuan FLIP. Animasinya SENGAJA tanpa bounce supaya
+          tidak ada lagi celah pada morph titik <-> tombol ×. Transparan
+          (tanpa bg sendiri) sehingga warna putih terlihat dari bgRef
+          di belakangnya. */}
+      <div
+        ref={frameRef}
+        style={{ width: PILL_SIZE.width, height: PILL_SIZE.height, borderRadius: PILL_RADIUS }}
+        className="fixed top-4 right-4 z-50 overflow-hidden md:top-8 md:right-12"
       >
         {/* trigger label, visible only in pill state */}
         <button
@@ -188,8 +481,12 @@ export function Navbar() {
           aria-expanded={open}
           aria-controls="site-menu"
         >
-          <span ref={pillLabelRef} className="text-lg font-[500] text-black tracking-tight">
+          <span
+            ref={pillLabelRef}
+            className="flex items-center gap-1 text-lg font-[500] text-black tracking-tight"
+          >
             menu
+            <span ref={dotRef} aria-hidden className="h-1.5 w-1.5 rounded-full bg-black" />
           </span>
         </button>
 
@@ -198,7 +495,7 @@ export function Navbar() {
           ref={panelContentRef}
           id="site-menu"
           style={{ display: "none" }}
-          className="absolute inset-0 flex-col justify-between p-4 opacity-0 md:p-6"
+          className="absolute inset-0 flex-col justify-between p-2 opacity-0 md:py-3 md:pl-7 md:pr-3"
         >
           <div className="flex justify-end">
             <button
@@ -207,13 +504,16 @@ export function Navbar() {
               className="flex items-center gap-3 rounded-full py-2 pl-4 pr-2 text-lg font-[500] text-black tracking-tight"
             >
               close
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black text-white text-3xl">
+              <span
+                ref={closeCircleRef}
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-black text-white text-3xl"
+              >
                 ×
               </span>
             </button>
           </div>
 
-          <nav className="flex flex-col gap-1">
+          <nav className="flex items-start flex-col gap-1">
             {siteConfig.nav.map((item) => (
               <Link
                 key={item.label}

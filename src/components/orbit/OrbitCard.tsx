@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { useLoader } from "@react-three/fiber";
 import * as THREE from "three";
 
 interface OrbitCardProps {
@@ -9,7 +10,8 @@ interface OrbitCardProps {
   radius: number;
   cardHeight: number;
   coverage?: number;
-  color: string;
+  src: string;
+  alt?: string;
 }
 
 export function OrbitCard({
@@ -18,7 +20,7 @@ export function OrbitCard({
   radius,
   cardHeight,
   coverage = 0.72,
-  color,
+  src,
 }: OrbitCardProps) {
   const geometry = useMemo(() => {
     const angleStep = (Math.PI * 2) / count;
@@ -29,7 +31,7 @@ export function OrbitCard({
       radius,
       radius,
       cardHeight,
-      24, // dinaikkan dari 16 -> lengkung lebih halus
+      24,
       1,
       true,
       thetaStart,
@@ -37,10 +39,13 @@ export function OrbitCard({
     );
   }, [index, count, radius, cardHeight, coverage]);
 
+  const texture = useLoader(THREE.TextureLoader, src);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
   return (
     <mesh geometry={geometry} data-orbit-card>
       <meshStandardMaterial
-        color={color}
+        map={texture}
         side={THREE.DoubleSide}
         transparent
         opacity={1}
