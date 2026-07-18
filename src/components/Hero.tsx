@@ -1,65 +1,93 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "@/lib/gsap";
-import { siteConfig } from "@/data/site-config";
-import { SocialIcons } from "./SocialIcons";
-import { ScrollRevealText } from "./ScrollRevealText";
+import { orbitItems, type OrbitItem } from "@/data/orbit-items";
+import { OrbitScene, type OrbitState } from "./orbit/OrbitScene";
 
-export function Hero() {
+interface HeroProps {
+  items?: OrbitItem[];
+}
+
+export function Hero({ items = orbitItems }: HeroProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const orbitState = useRef<OrbitState>({ y: 0 });
+  const rotationTweenRef = useRef<gsap.core.Tween | null>(null);
 
   useGSAP(
     () => {
-      const tl = gsap.timeline({ defaults: { ease: "power3.out", duration: 0.8 } });
-      tl.from("[data-hero-item]", {
-        y: 20,
-        opacity: 0,
-        stagger: 0.12,
+      const rotationTween = gsap.to(orbitState.current, {
+        y: Math.PI * 2,
+        duration: 60,
+        ease: "none",
+        repeat: -1,
       });
+      rotationTweenRef.current = rotationTween;
+
+      return () => {
+        rotationTween.kill();
+      };
     },
-    { scope: rootRef }
+    { scope: rootRef, dependencies: [items] }
   );
 
+  useEffect(() => {
+    let idleTimeout: ReturnType<typeof setTimeout>;
+
+    const BOOST_VALUE = 6; // ← kecepatan tetap saat scroll aktif, atur sesuka hati
+
+    const triggerBoost = () => {
+      const tween = rotationTweenRef.current;
+      if (!tween) return;
+
+      gsap.to(tween, {
+        timeScale: BOOST_VALUE,
+        duration: 0.3,
+        overwrite: true,
+      });
+
+      clearTimeout(idleTimeout);
+      idleTimeout = setTimeout(() => {
+        gsap.to(tween, { timeScale: 1, duration: 1.2 });
+      }, 150);
+    };
+
+    const handleWheel = () => {
+      triggerBoost();
+    };
+
+    const handleTouchMove = () => {
+      triggerBoost();
+    };
+
+    window.addEventListener("wheel", handleWheel, { passive: true });
+    window.addEventListener("touchmove", handleTouchMove, { passive: true });
+
+    return () => {
+      clearTimeout(idleTimeout);
+      window.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("touchmove", handleTouchMove);
+    };
+  }, []);
+
   return (
-    <section ref={rootRef} className="px-6 pb-10 pt-12 md:px-12 md:pt-24">
-      <ScrollRevealText
-        text={siteConfig.bio}
-        className="max-w-4xl text-lg font-semibold leading-relaxed md:text-xl"
-      />
-
-      <div
-        data-hero-item
-        className="mt-10 flex flex-wrap items-center justify-between gap-x-10 gap-y-6 pb-8"
-      >
-        <div className="flex flex-wrap items-center gap-x-10 gap-y-4">
-          <a
-            href={`mailto:${siteConfig.email}`}
-            className="flex items-center gap-2 text-sm text-white/80 underline underline-offset-4 hover:text-white"
-          >
-            <span className="h-2 w-2 rounded-full bg-accent" />
-            {siteConfig.email}
-          </a>
-
-          <a
-            href={siteConfig.links.linkedin}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1 text-sm text-white/80 hover:text-white"
-          >
-            LinkedIn <span aria-hidden>↗</span>
-          </a>
-
-          <a
-            href={siteConfig.links.resume}
-            className="flex items-center gap-1 text-sm text-white/80 hover:text-white"
-          >
-            Resume <span aria-hidden>↗</span>
-          </a>
-        </div>
-
-        <SocialIcons />
+    <section
+      ref={rootRef}
+      className="relative flex h-screen w-full items-center justify-center overflow-hidden"
+    >
+      <div className="h-[280px] w-[280px] md:h-full md:w-full">
+        <OrbitScene
+          orbitState={orbitState}
+          count={items.length}
+          centerOffset={[-0.2, 0.7, 0]}
+          radius={6}
+          cardHeight={2.6}
+          orbitTiltX={28}
+          orbitTiltZ={18}
+          zoom={2.7}
+          // cornerRadius={0.25}
+        />
       </div>
     </section>
   );

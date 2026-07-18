@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Manrope } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
-import { Footer } from "@/components/Footer";
+// import { Footer } from "@/components/Footer";
 import { siteConfig } from "@/data/site-config";
 
 const manrope = Manrope({
@@ -23,7 +23,7 @@ export default function RootLayout({
       <body className={`${manrope.variable} font-sans bg-black text-white antialiased`}>
         <Navbar />
         {children}
-        <Footer />
+        {/* <Footer /> */}
       </body>
     </html>
   );

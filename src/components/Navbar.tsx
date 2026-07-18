@@ -157,7 +157,7 @@ export function Navbar() {
   return (
     <header
       ref={navRef}
-      className="sticky top-0 z-50 flex items-center justify-between px-8 py-5 md:px-12 md:py-8"
+      className="fixed top-0 left-0 z-50 flex w-full items-center justify-between px-8 py-5 md:px-12 md:py-8"
     >
       <Link href="/" className="flex items-center gap-1 text-lg font-semibold tracking-tight text-white">
         {siteConfig.name}
