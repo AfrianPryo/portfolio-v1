@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { gsap } from "@/lib/gsap";
 import { OrbitCard } from "./OrbitCard";
 import { orbitItems, type OrbitItem } from "@/data/orbit-items";
+import { OrbitCore } from "./OrbitCore";
 
 export interface OrbitState {
   y: number;
@@ -33,12 +34,22 @@ interface OrbitGroupProps {
   orbitTiltX: number;
   orbitTiltZ: number;
   centerOffset: [number, number, number];
+  showCore?: boolean;
+  coreSrc?: string;
+  coreTargetSize?: number;
+  coreTint?: string;
+  coreGlowColor?: string;
+  /**
+   * Offset tambahan HANYA untuk core (di atas centerOffset), tidak mempengaruhi
+   * posisi cards maupun rotasi orbit. Diteruskan ke prop `corePosition` di OrbitCore.
+   */
+  coreOffset?: [number, number, number];
 }
 
 function OrbitGroup({
   orbitState,
   parallax,
-  items,          // ← wajib didestructure, sebelumnya hilang
+  items,
   count,
   radius,
   cardHeight,
@@ -46,9 +57,17 @@ function OrbitGroup({
   orbitTiltX,
   orbitTiltZ,
   centerOffset,
+  showCore = true,
+  coreSrc,
+  coreTargetSize = 3,
+  coreTint,
+  coreGlowColor,
+  coreOffset = [0, 0, 0],
 }: OrbitGroupProps) {
   const tiltGroupRef = useRef<THREE.Group>(null);
   const spinGroupRef = useRef<THREE.Group>(null);
+  // Group terpisah untuk core — sengaja TIDAK diupdate oleh parallax di useFrame
+  const coreGroupRef = useRef<THREE.Group>(null);
   const angleStep = (Math.PI * 2) / count;
 
   const baseTiltX = THREE.MathUtils.degToRad(orbitTiltX);
@@ -56,10 +75,21 @@ function OrbitGroup({
 
   useEffect(() => {
     const tiltGroup = tiltGroupRef.current;
-    if (!tiltGroup) return;
-    tiltGroup.rotation.x = baseTiltX;
-    tiltGroup.rotation.z = baseTiltZ;
-    tiltGroup.position.set(...centerOffset);
+    const coreGroup = coreGroupRef.current;
+
+    if (tiltGroup) {
+      tiltGroup.rotation.x = baseTiltX;
+      tiltGroup.rotation.z = baseTiltZ;
+      tiltGroup.position.set(...centerOffset);
+    }
+
+    // Core: posisi & tilt dasar orbit tetap sama, tapi statis —
+    // tidak akan disentuh lagi oleh parallax di useFrame di bawah.
+    if (coreGroup) {
+      coreGroup.rotation.x = baseTiltX;
+      coreGroup.rotation.z = baseTiltZ;
+      coreGroup.position.set(...centerOffset);
+    }
   }, [baseTiltX, baseTiltZ, centerOffset]);
 
   useFrame(() => {
@@ -85,6 +115,8 @@ function OrbitGroup({
       const mat = (mesh as THREE.Mesh).material as THREE.MeshStandardMaterial;
       mat.opacity = THREE.MathUtils.lerp(MIN_OPACITY, 1, facing);
     });
+
+    // ⚠️ coreGroup sengaja TIDAK disentuh di sini → tidak ikut parallax
   });
 
   useEffect(() => {
@@ -105,32 +137,48 @@ function OrbitGroup({
   }, []);
 
   return (
-    <group ref={tiltGroupRef}>
-      <group ref={spinGroupRef}>
-        {Array.from({ length: count }).map((_, i) => {
-          const item = items[i % items.length]; // ← aman walau count > items.length
-          return (
-            <OrbitCard
-              key={item?.id ?? i}
-              index={i}
-              count={count}
-              radius={radius}
-              cardHeight={cardHeight}
-              coverage={coverage}
-              src={item?.src ?? ""}
-              alt={item?.alt ?? ""}
-            />
-          );
-        })}
+    <>
+      <group ref={tiltGroupRef}>
+        <group ref={spinGroupRef}>
+          {Array.from({ length: count }).map((_, i) => {
+            const item = items[i % items.length];
+            return (
+              <OrbitCard
+                key={item?.id ?? i}
+                index={i}
+                count={count}
+                radius={radius}
+                cardHeight={cardHeight}
+                coverage={coverage}
+                src={item?.src ?? ""}
+                alt={item?.alt ?? ""}
+              />
+            );
+          })}
+        </group>
       </group>
-    </group>
+
+      {showCore && (
+        <group ref={coreGroupRef}>
+          <OrbitCore
+            orbitState={orbitState}
+            src={coreSrc}
+            targetSize={coreTargetSize}
+            tint={coreTint}
+            glowColor={coreGlowColor}
+            showGlow={false}
+            corePosition={coreOffset}
+          />
+        </group>
+      )}
+    </>
   );
 }
 
 interface OrbitSceneProps {
   orbitState: React.MutableRefObject<OrbitState>;
   parallax: React.MutableRefObject<ParallaxState>;
-  items?: OrbitItem[];        // ← baru
+  items?: OrbitItem[];
   count: number;
   radius?: number;
   cardHeight?: number;
@@ -139,12 +187,22 @@ interface OrbitSceneProps {
   orbitTiltZ?: number;
   zoom?: number;
   centerOffset?: [number, number, number];
+  showCore?: boolean;
+  coreSrc?: string;
+  coreTargetSize?: number;
+  coreTint?: string;
+  coreGlowColor?: string;
+  /**
+   * Offset tambahan HANYA untuk posisi core (x, y, z), independen dari centerOffset
+   * (yang menggeser cards + core sekaligus) dan tidak menyentuh rotasi orbit.
+   */
+  coreOffset?: [number, number, number];
 }
 
 export function OrbitScene({
   orbitState,
   parallax,
-  items = orbitItems,         // ← default sama seperti di Hero.tsx
+  items = orbitItems,
   count,
   radius = 5.5,
   cardHeight = 2.6,
@@ -153,6 +211,12 @@ export function OrbitScene({
   orbitTiltZ = -18,
   zoom = 1.6,
   centerOffset = [0, 0, 0],
+  showCore = true,
+  coreSrc,
+  coreTargetSize = 3,
+  coreTint,
+  coreGlowColor,
+  coreOffset = [0, 0, 0],
 }: OrbitSceneProps) {
   const cameraDistance = useMemo(() => {
     const arcWidth = ((Math.PI * 2) / count) * coverage;
@@ -183,6 +247,12 @@ export function OrbitScene({
           orbitTiltX={orbitTiltX}
           orbitTiltZ={orbitTiltZ}
           centerOffset={centerOffset}
+          showCore={showCore}
+          coreSrc={coreSrc}
+          coreTargetSize={coreTargetSize}
+          coreTint={coreTint}
+          coreGlowColor={coreGlowColor}
+          coreOffset={coreOffset}
         />
       </Suspense>
     </Canvas>

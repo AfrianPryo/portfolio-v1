@@ -10,15 +10,15 @@ import { CurvedGridBackground, type GridTiltState } from "./orbit/CurvedGridBack
 // ─── Parallax config — ubah sesuka hati ───────────────────
 const PARALLAX = {
   /** Maksimum tambahan tilt X dalam derajat (atas/bawah) */
-  tiltX: 3,
+  tiltX: 2,
   /** Maksimum tambahan tilt Z dalam derajat (kiri/kanan) */
-  tiltZ: 2,
+  tiltZ: 1,
   /** Maksimum translasi X dalam unit 3-D world */
-  translateX: 0.6,
+  translateX: 0.3,
   /** Maksimum translasi Y dalam unit 3-D world */
-  translateY: 0.5,
+  translateY: 0.2,
   /** Durasi lerp GSAP (detik) — lebih besar = lebih lambat/lembut */
-  ease: 0.4,
+  ease: 0.6,
 };
 
 // ──────────────────────────────────────────────────────────
@@ -63,7 +63,7 @@ export function Hero({ items = orbitItems }: HeroProps) {
 // ── Scroll boost (arah kini ikut arah scroll) ────────────
   useEffect(() => {
     let idleTimeout: ReturnType<typeof setTimeout>;
-    const BOOST_VALUE = 6;
+    const BOOST_VALUE = 15;
     let lastTouchY: number | null = null;
 
     const triggerBoost = (direction: 1 | -1) => {
@@ -185,7 +185,7 @@ export function Hero({ items = orbitItems }: HeroProps) {
           orbitState={orbitState}
           parallax={parallax}
           count={items.length}
-          centerOffset={[-0.2, 0.7, 0]}
+          centerOffset={[-0.2, 0.4, 0]}
           radius={6}
           cardHeight={2.6}
           orbitTiltX={28}
@@ -193,6 +193,7 @@ export function Hero({ items = orbitItems }: HeroProps) {
           zoom={2.7}
         />
       </div>
+      
 
       {/* Layer 3: Efek Vignette K95 Semesta (Lapisan Paling Depan) */}
       <div 
@@ -202,12 +203,25 @@ export function Hero({ items = orbitItems }: HeroProps) {
             radial-gradient(
               circle at 50% 50%, 
               transparent 15%, 
-              rgba(0, 0, 0, 0.4) 50%, 
-              rgba(42, 42, 42, 0.44) 90%
+              rgba(31, 29, 29, 0.4) 50%, 
+              rgb(0, 0, 0) 90%
             )
           `
         }}
       />
+
+      {/* Layer 4: Grain noise animasi — sangat halus, cuma hidup di hero section ini */}
+      <div className="hero-grain-overlay pointer-events-none absolute inset-0 z-30" />
+      <style>{`
+        .hero-grain-overlay {
+          opacity: 1;
+          mix-blend-mode: overlay;
+          background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+          background-repeat: repeat;
+          background-size: 200px 200px;
+        }
+
+      `}</style>
     </section>
   );
 }
