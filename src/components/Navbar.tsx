@@ -8,6 +8,8 @@ import {
   FaInstagram,
   FaLinkedin,
   FaTwitter,
+  FaVolumeUp,
+  FaVolumeMute,
 } from "react-icons/fa";
 import { gsap } from "@/lib/gsap";
 import { siteConfig } from "@/data/site-config";
@@ -61,6 +63,8 @@ export function Navbar() {
   const isOpenRef = useRef(false);
   const hasMountedRef = useRef(false);
   const [lang, setLang] = useState<"IDN" | "ENG">("IDN");
+  const [soundOn, setSoundOn] = useState(true);
+  const [mode, setMode] = useState<"work" | "play">("work");
 
   useEffect(() => {
     isOpenRef.current = open;
@@ -380,6 +384,7 @@ export function Navbar() {
   ];
 
   return (
+    <>
     <header
       ref={navRef}
       className="fixed top-0 left-0 z-50 flex w-full items-center justify-between px-8 py-5 md:px-12 md:py-8"
@@ -432,7 +437,7 @@ export function Navbar() {
       <button
         type="button"
         onClick={() => setLang((prev) => (prev === "IDN" ? "ENG" : "IDN"))}
-        className="fixed top-4 right-[124px] z-50 flex h-12 items-center justify-center gap-1 px-4 md:top-8 md:right-[200px]"
+        className="fixed top-4 right-[124px] z-30 flex h-12 items-center justify-center gap-1 px-4 md:top-8 md:right-[164px]"
         aria-label="Switch language"
       >
         <span
@@ -440,7 +445,7 @@ export function Navbar() {
             lang === "IDN" ? "text-white" : "text-white/50"
           }`}
         >
-          IDN
+          idn
         </span>
         <span className="text-sm text-white/50">/</span>
         <span
@@ -448,7 +453,7 @@ export function Navbar() {
             lang === "ENG" ? "text-white" : "text-white/50"
           }`}
         >
-          ENG
+          eng
         </span>
       </button>
 
@@ -552,5 +557,70 @@ export function Navbar() {
         </div>
       </div>
     </header>
+
+      {/* sound toggle — SENGAJA di luar <header>, sebagai sibling, bukan
+          child. header (navRef) kena gsap.from({ y: ... }) untuk animasi
+          entrance, yang menaruh CSS transform pada header itu sendiri.
+          Begitu sebuah ancestor punya transform, semua descendant
+          `fixed` di dalamnya jadi diposisikan relatif terhadap ancestor
+          itu (bukan viewport) — makanya kalau tombol ini ditaruh di
+          dalam header, "bottom-4" akan menempel ke bawah header (yang
+          tingginya cuma setinggi navbar), bukan ke bawah viewport.
+          Sebagai sibling, tombol ini benar-benar fixed terhadap
+          viewport dan tidak terpengaruh animasi/morph header sama
+          sekali.
+
+          z-30 (sengaja LEBIH RENDAH dari overlay backdrop z-40 &
+          sidebar/pill z-50): supaya saat menu dibuka, overlay blur
+          otomatis merender DI ATAS tombol ini — tombol jadi ikut
+          ter-blur/redup di belakang backdrop, bukan mengambang di
+          atasnya. Overlay saat terbuka juga sudah full-screen dengan
+          pointer-events:auto, jadi klik ke tombol otomatis ke-block
+          juga tanpa perlu logic tambahan.
+
+          Fungsinya (mute/unmute audio) akan disambungkan belakangan;
+          untuk saat ini hanya toggle state ikon. */}
+      <button
+        type="button"
+        onClick={() => setSoundOn((v) => !v)}
+        aria-label={soundOn ? "Mute sound" : "Unmute sound"}
+        aria-pressed={!soundOn}
+        className="fixed bottom-4 right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-white text-black shadow-md transition-transform hover:scale-105 md:bottom-8 md:right-12"
+      >
+        {soundOn ? <FaVolumeUp size={18} /> : <FaVolumeMute size={18} />}
+      </button>
+
+      {/* work/play toggle — top-center, sibling dari <header> (alasan
+          sama seperti tombol sound: header kena transform GSAP saat
+          entrance animation, jadi elemen fixed di dalamnya akan salah
+          posisi). Gaya visual mengikuti language switch: transparan,
+          teks putih, label aktif full-opacity & yang tidak aktif
+          diredupkan (text-white/50), dipisah oleh titik kecil bulat
+          seperti titik di sebelah tulisan "menu" pada pill. Fungsi
+          toggle-nya (switch antara mode work/play) akan disambungkan
+          belakangan; untuk saat ini hanya mengganti state & tampilan. */}
+      <button
+        type="button"
+        onClick={() => setMode((prev) => (prev === "work" ? "play" : "work"))}
+        className="fixed top-4 left-1/2 z-30 flex h-12 -translate-x-1/2 items-center justify-center gap-2 px-4 md:top-8"
+        aria-label="Switch work/play mode"
+      >
+        <span
+          className={`text-base font-[500] tracking-tight transition-colors duration-200 ${
+            mode === "work" ? "text-white" : "text-white/50"
+          }`}
+        >
+          work
+        </span>
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-white/60" />
+        <span
+          className={`text-base font-[500] tracking-tight transition-colors duration-200 ${
+            mode === "play" ? "text-white" : "text-white/50"
+          }`}
+        >
+          play
+        </span>
+      </button>
+    </>
   );
 }
