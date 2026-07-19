@@ -610,7 +610,7 @@ export function Navbar() {
             mode === "work" ? "text-white" : "text-white/50"
           }`}
         >
-          work
+          works
         </span>
         <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-white/60" />
         <span

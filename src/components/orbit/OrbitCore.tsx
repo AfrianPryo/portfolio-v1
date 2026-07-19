@@ -9,31 +9,29 @@ import type { OrbitState } from "./OrbitScene";
 
 const DEFAULT_CORE_SRC = "/models/symbols.glb";
 
+/** Timing entrance scale-in & fade-in core, di-export supaya OrbitScene bisa nge-sequence entrance card setelahnya. */
+export const CORE_ENTRANCE_DELAY = 0.2;
+export const CORE_ENTRANCE_DURATION = 1.1;
+
+/** Entrance spin: putaran ekstra di atas rotasi normal, mulai cepat lalu ease-out melambat ke 0. */
+const CORE_ENTRANCE_SPIN_TURNS = 2.5;
+const CORE_ENTRANCE_SPIN_DURATION = CORE_ENTRANCE_DURATION * 1.4;
+const CORE_ENTRANCE_SPIN_EASE = "power4.out";
+
 type MaterialMode = "original" | "enhance" | "chrome";
 
 interface OrbitCoreProps {
   orbitState: React.MutableRefObject<OrbitState>;
   src?: string;
   targetSize?: number;
-  /**
-   * "original" → pakai material bawaan file GLB apa adanya
-   * "enhance"  → pertahankan warna/tekstur asli, tapi metalness/roughness diperhalus + env map
-   * "chrome"   → override total jadi liquid chrome: metal murni, kontras tinggi, sangat reflektif
-   */
   materialMode?: MaterialMode;
-  /** Hanya dipakai kalau materialMode = "chrome" */
   tint?: string;
   showGlow?: boolean;
   glowColor?: string;
   glowIntensity?: number;
-  /**
-   * Offset posisi model core saja (x, y, z), tidak mempengaruhi rotasi orbit.
-   * Diterapkan di grup pembungkus terpisah dari grup yang berputar.
-   */
   corePosition?: [number, number, number];
 }
 
-// Env map lama — dipakai untuk mode "enhance" (tidak diubah, supaya tampilan mode ini tetap sama)
 function useChromeEnvMap() {
   const { gl } = useThree();
   return useMemo(() => {
@@ -65,10 +63,6 @@ function useChromeEnvMap() {
   }, [gl]);
 }
 
-// Env map khusus mode "chrome" — dibuat meniru referensi "liquid chrome": banyak pita
-// terang-gelap silih berganti (bukan cuma satu gradient halus), supaya waktu dipantulkan
-// di permukaan lengkung model, hasilnya jadi garis-garis kontras tajam khas foto krom cair —
-// putih tajam, hitam pekat, tanpa warna (monokrom/grayscale).
 function useHighContrastChromeEnvMap() {
   const { gl } = useThree();
   return useMemo(() => {
@@ -81,15 +75,10 @@ function useHighContrastChromeEnvMap() {
     canvas.height = size;
     const ctx = canvas.getContext("2d");
     if (ctx) {
-      // Base: hitam pekat, supaya band terang di atasnya jadi kontras maksimal
       ctx.fillStyle = "#020202";
       ctx.fillRect(0, 0, size, size);
 
-      // Beberapa "band" softbox studio — pita horizontal terang selebar berbeda-beda,
-      // disusun tidak beraturan supaya waktu mapping ke bentuk lengkung menghasilkan
-      // pola swirl hitam-putih seperti krom cair, bukan gradient rata.
       const bands: Array<[number, number, number]> = [
-        // [posisi tengah band (0..1), tinggi band (0..1), opacity]
         [0.06, 0.05, 1],
         [0.18, 0.09, 0.55],
         [0.3, 0.04, 0.95],
@@ -112,7 +101,6 @@ function useHighContrastChromeEnvMap() {
         ctx.fillRect(0, y - h, size, h * 2);
       });
 
-      // Hot spot utama, di area atas-tengah, sebagai titik pantulan paling terang
       const hotspot = ctx.createRadialGradient(
         size * 0.5, size * 0.2, 0,
         size * 0.5, size * 0.2, size * 0.28
@@ -170,6 +158,10 @@ export function OrbitCore({
   corePosition = [0, 0, 0],
 }: OrbitCoreProps) {
   const spinGroupRef = useRef<THREE.Group>(null);
+  // Offset rotasi entrance (radian), meluruh dari beberapa putaran penuh ke 0.
+  // Ditambahkan ke rotasi live di useFrame, tidak menggantikannya.
+  const entranceSpinRef = useRef({ extra: 0 });
+
   const gltf = useLoader(GLTFLoader, src);
   const envMap = useChromeEnvMap();
   const chromeEnvMap = useHighContrastChromeEnvMap();
@@ -191,22 +183,30 @@ export function OrbitCore({
     return { model: scene, fittedScale: scale, glowSpriteScale: targetSize * 1.8 };
   }, [gltf, targetSize]);
 
-  // Material — tiga mode, tidak lagi maksa "chrome" untuk semua kasus
+  // Material — tiga mode. Semua mode sekarang menghasilkan material per-mesh yang
+  // independen (di-clone kalau perlu) supaya opacity fade-in entrance di bawah
+  // tidak mempengaruhi material/instance lain yang mungkin berbagi referensi.
   useEffect(() => {
+    const meshMaterials: THREE.Material[] = [];
+
     model.traverse((child) => {
       if (!(child as THREE.Mesh).isMesh) return;
       const mesh = child as THREE.Mesh;
 
       if (materialMode === "original") {
-        // Tidak diubah sama sekali — apa adanya dari file GLB
+        const original = mesh.material;
+        const cloned = Array.isArray(original)
+          ? original.map((m) => m.clone())
+          : original?.clone();
+        if (!cloned) return;
+        mesh.material = cloned;
+        meshMaterials.push(...(Array.isArray(cloned) ? cloned : [cloned]));
         return;
       }
 
       const original = mesh.material as THREE.MeshStandardMaterial | undefined;
 
       if (materialMode === "enhance") {
-        // Pertahankan warna/tekstur asli model, cuma perhalus respons cahaya
-        // (env map lama, tidak disentuh, supaya mode ini tetap seperti semula)
         const enhanced = original
           ? original.clone()
           : new THREE.MeshStandardMaterial();
@@ -215,15 +215,11 @@ export function OrbitCore({
         enhanced.metalness = Math.min(1, (original?.metalness ?? 0) + 0.35);
         enhanced.roughness = Math.max(0.15, (original?.roughness ?? 0.8) - 0.25);
         mesh.material = enhanced;
+        meshMaterials.push(enhanced);
         return;
       }
 
-      // materialMode === "chrome" — override total, "liquid chrome": metal murni
-      // (metalness 1, roughness sangat rendah) + env map ber-band kontras tinggi,
-      // supaya hasilnya mirip krom cair di foto referensi: hitam pekat, putih tajam,
-      // sangat reflektif. Clearcoat tipis ditambahkan sebagai lapisan kilap ekstra
-      // di atas metal (bukan pengganti metalness-nya).
-      mesh.material = new THREE.MeshPhysicalMaterial({
+      const chromeMaterial = new THREE.MeshPhysicalMaterial({
         color: new THREE.Color(tint),
         metalness: 1,
         roughness: 0.05,
@@ -231,6 +227,22 @@ export function OrbitCore({
         envMapIntensity: 2.2,
         clearcoat: 0.4,
         clearcoatRoughness: 0.02,
+      });
+      mesh.material = chromeMaterial;
+      meshMaterials.push(chromeMaterial);
+    });
+
+    // Entrance fade: mulai transparan penuh, fade ke opacity aslinya (biasanya 1),
+    // bersamaan timing-nya dengan scale-in & spin-down di bawah.
+    meshMaterials.forEach((mat) => {
+      const targetOpacity = mat.opacity;
+      mat.transparent = true;
+      mat.opacity = 0;
+      gsap.to(mat, {
+        opacity: targetOpacity,
+        duration: CORE_ENTRANCE_DURATION,
+        delay: CORE_ENTRANCE_DELAY,
+        ease: "power2.out",
       });
     });
   }, [model, envMap, chromeEnvMap, materialMode, tint]);
@@ -243,21 +255,31 @@ export function OrbitCore({
       x: fittedScale,
       y: fittedScale,
       z: fittedScale,
-      duration: 1.1,
+      duration: CORE_ENTRANCE_DURATION,
       ease: "power3.out",
-      delay: 0.2,
+      delay: CORE_ENTRANCE_DELAY,
     });
   }, [fittedScale]);
+
+  // Entrance spin: beberapa putaran ekstra yang di-ease-out (cepat → melambat),
+  // meluruh ke 0 lalu otomatis menyatu dengan rotasi live di useFrame.
+  useEffect(() => {
+    entranceSpinRef.current.extra = CORE_ENTRANCE_SPIN_TURNS * Math.PI * 2;
+    gsap.to(entranceSpinRef.current, {
+      extra: 0,
+      duration: CORE_ENTRANCE_SPIN_DURATION,
+      delay: CORE_ENTRANCE_DELAY,
+      ease: CORE_ENTRANCE_SPIN_EASE,
+    });
+  }, []);
 
   useFrame(() => {
     const group = spinGroupRef.current;
     if (!group) return;
-    group.rotation.y = orbitState.current.y;
+    group.rotation.y = orbitState.current.y + entranceSpinRef.current.extra;
   });
 
   return (
-    // Grup posisi — hanya mengatur letak core, sama sekali tidak disentuh oleh
-    // logika rotasi/orbit maupun animasi scale di bawahnya.
     <group position={corePosition}>
       <group ref={spinGroupRef}>
         <primitive object={model} />

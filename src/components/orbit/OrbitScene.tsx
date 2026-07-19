@@ -1,12 +1,12 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { gsap } from "@/lib/gsap";
 import { OrbitCard } from "./OrbitCard";
 import { orbitItems, type OrbitItem } from "@/data/orbit-items";
-import { OrbitCore } from "./OrbitCore";
+import { OrbitCore, CORE_ENTRANCE_DELAY, CORE_ENTRANCE_DURATION } from "./OrbitCore";
 
 export interface OrbitState {
   y: number;
@@ -46,6 +46,27 @@ interface OrbitGroupProps {
   coreOffset?: [number, number, number];
 }
 
+const DIM_OPACITY_FACTOR = 0.4;
+const OPACITY_SMOOTHING = 0.15;
+const ROTATION_CATCHUP_LAMBDA = 5;
+const CATCHUP_EPSILON = 0.001;
+const TWO_PI = Math.PI * 2;
+
+const CARD_ENTRANCE_DURATION = 1;
+const CARD_ENTRANCE_STAGGER = 0.08;
+
+/**
+ * Selisih sudut terpendek dari `from` ke `to`, di-wrap ke rentang [-π, π].
+ * Mencegah interpolasi mengambil rute memutar penuh saat `to` sudah melesat
+ * jauh (mis. akibat scroll cepat berkali-kali selama rotasi dibekukan).
+ */
+function shortestAngleDelta(from: number, to: number) {
+  let delta = (to - from) % TWO_PI;
+  if (delta > Math.PI) delta -= TWO_PI;
+  if (delta < -Math.PI) delta += TWO_PI;
+  return delta;
+}
+
 function OrbitGroup({
   orbitState,
   parallax,
@@ -66,9 +87,23 @@ function OrbitGroup({
 }: OrbitGroupProps) {
   const tiltGroupRef = useRef<THREE.Group>(null);
   const spinGroupRef = useRef<THREE.Group>(null);
-  // Group terpisah untuk core — sengaja TIDAK diupdate oleh parallax di useFrame
   const coreGroupRef = useRef<THREE.Group>(null);
   const angleStep = (Math.PI * 2) / count;
+
+  const hoveredIndexRef = useRef<number | null>(null);
+  const displayedYRef = useRef<number | null>(null);
+  const catchingUpRef = useRef(false);
+
+  // Progress entrance opacity per card (0 = belum muncul, 1 = entrance selesai).
+  // Diinisialisasi 0 untuk semua index supaya card tidak sempat kelihatan sekilas
+  // di opacity penuh sebelum efek entrance jalan.
+  const entranceProgressRef = useRef<Record<number, number>>(
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [i, 0]))
+  );
+
+  const handleCardHoverChange = useCallback((cardIndex: number, hovering: boolean) => {
+    hoveredIndexRef.current = hovering ? cardIndex : null;
+  }, []);
 
   const baseTiltX = THREE.MathUtils.degToRad(orbitTiltX);
   const baseTiltZ = THREE.MathUtils.degToRad(orbitTiltZ);
@@ -83,8 +118,6 @@ function OrbitGroup({
       tiltGroup.position.set(...centerOffset);
     }
 
-    // Core: posisi & tilt dasar orbit tetap sama, tapi statis —
-    // tidak akan disentuh lagi oleh parallax di useFrame di bawah.
     if (coreGroup) {
       coreGroup.rotation.x = baseTiltX;
       coreGroup.rotation.z = baseTiltZ;
@@ -92,7 +125,7 @@ function OrbitGroup({
     }
   }, [baseTiltX, baseTiltZ, centerOffset]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const tiltGroup = tiltGroupRef.current;
     const spinGroup = spinGroupRef.current;
     if (!tiltGroup || !spinGroup) return;
@@ -108,33 +141,85 @@ function OrbitGroup({
       centerOffset[2]
     );
 
-    spinGroup.rotation.y = orbitState.current.y;
+    const isHovering = hoveredIndexRef.current !== null;
+    const liveY = orbitState.current.y;
+
+    if (displayedYRef.current === null) {
+      displayedYRef.current = liveY;
+    }
+
+    if (isHovering) {
+      catchingUpRef.current = true;
+    } else if (catchingUpRef.current) {
+      const angleDelta = shortestAngleDelta(displayedYRef.current, liveY);
+      const dampedStep = THREE.MathUtils.damp(0, angleDelta, ROTATION_CATCHUP_LAMBDA, delta);
+      displayedYRef.current += dampedStep;
+
+      if (Math.abs(angleDelta) < CATCHUP_EPSILON) {
+        catchingUpRef.current = false;
+      }
+    } else {
+      displayedYRef.current = liveY;
+    }
+
+    const rotationY = displayedYRef.current;
+    spinGroup.rotation.y = rotationY;
+
     spinGroup.children.forEach((mesh, i) => {
-      const worldAngle = i * angleStep + orbitState.current.y;
+      const worldAngle = i * angleStep + rotationY;
       const facing = (Math.cos(worldAngle) + 1) / 2;
       const mat = (mesh as THREE.Mesh).material as THREE.MeshStandardMaterial;
-      mat.opacity = THREE.MathUtils.lerp(MIN_OPACITY, 1, facing);
-    });
+      const baseOpacity = THREE.MathUtils.lerp(MIN_OPACITY, 1, facing);
+      const targetOpacity =
+        isHovering && hoveredIndexRef.current !== i
+          ? baseOpacity * DIM_OPACITY_FACTOR
+          : baseOpacity;
 
-    // ⚠️ coreGroup sengaja TIDAK disentuh di sini → tidak ikut parallax
+      const entranceProgress = entranceProgressRef.current[i] ?? 1;
+      if (entranceProgress < 1) {
+        // Selama entrance: opacity langsung mengikuti kurva gsap (tanpa smoothing
+        // tambahan) supaya fade-in-nya sinkron persis dengan scale-in.
+        mat.opacity = targetOpacity * entranceProgress;
+      } else {
+        // Setelah entrance selesai: kembali ke behavior smoothing dim/hover seperti semula.
+        mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity, OPACITY_SMOOTHING);
+      }
+    });
   });
 
   useEffect(() => {
     const spinGroup = spinGroupRef.current;
     if (!spinGroup) return;
+
+    const cardEntranceBaseDelay = showCore
+      ? CORE_ENTRANCE_DELAY + CORE_ENTRANCE_DURATION
+      : 0;
+
     gsap.set(
       spinGroup.children.map((m) => m.scale),
       { x: 0.6, y: 0.6, z: 0.6 }
     );
+
     spinGroup.children.forEach((mesh, i) => {
+      entranceProgressRef.current[i] = 0;
+      const delay = cardEntranceBaseDelay + i * CARD_ENTRANCE_STAGGER;
+
       gsap.to(mesh.scale, {
         x: 1, y: 1, z: 1,
-        duration: 1,
-        delay: i * 0.08,
+        duration: CARD_ENTRANCE_DURATION,
+        delay,
+        ease: "power3.out",
+      });
+
+      gsap.to(entranceProgressRef.current, {
+        [i]: 1,
+        duration: CARD_ENTRANCE_DURATION,
+        delay,
         ease: "power3.out",
       });
     });
-  }, []);
+  }, [showCore]);
+
 
   return (
     <>
@@ -152,6 +237,7 @@ function OrbitGroup({
                 coverage={coverage}
                 src={item?.src ?? ""}
                 alt={item?.alt ?? ""}
+                onHoverChange={handleCardHoverChange}
               />
             );
           })}

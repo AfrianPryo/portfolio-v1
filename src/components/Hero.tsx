@@ -14,9 +14,9 @@ const PARALLAX = {
   /** Maksimum tambahan tilt Z dalam derajat (kiri/kanan) */
   tiltZ: 1,
   /** Maksimum translasi X dalam unit 3-D world */
-  translateX: 0.3,
+  translateX: 0.5,
   /** Maksimum translasi Y dalam unit 3-D world */
-  translateY: 0.2,
+  translateY: 0.3,
   /** Durasi lerp GSAP (detik) — lebih besar = lebih lambat/lembut */
   ease: 0.6,
 };
@@ -190,7 +190,7 @@ export function Hero({ items = orbitItems }: HeroProps) {
           cardHeight={2.6}
           orbitTiltX={28}
           orbitTiltZ={18}
-          zoom={2.7}
+          zoom={2.55}
         />
       </div>
       
