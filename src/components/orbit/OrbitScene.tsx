@@ -304,6 +304,9 @@ export function OrbitScene({
   coreGlowColor,
   coreOffset = [0, 0, 0],
 }: OrbitSceneProps) {
+  
+  const groupKey = useMemo(() => items.map((i) => i.id).join(","), [items]);
+
   const cameraDistance = useMemo(() => {
     const arcWidth = ((Math.PI * 2) / count) * coverage;
     const chordHalfWidth = radius * Math.sin(arcWidth / 2);
@@ -323,6 +326,7 @@ export function OrbitScene({
       <directionalLight position={[-4, -2, -4]} intensity={0.4} />
       <Suspense fallback={null}>
         <OrbitGroup
+          key={groupKey}
           orbitState={orbitState}
           parallax={parallax}
           items={items}

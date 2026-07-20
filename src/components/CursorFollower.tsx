@@ -5,6 +5,8 @@ import { gsap } from "@/lib/gsap";
 
 /** Nama custom event yang dipakai komponen lain (mis. OrbitCard) untuk mengabari hover card 3D. */
 export const ORBIT_CARD_HOVER_EVENT = "orbit-card-hover";
+/** Custom event untuk menyembunyikan/menampilkan cursor secara paksa (dipakai LoadingScreen). */
+export const CURSOR_VISIBILITY_EVENT = "cursor-visibility";
 
 // ─── Config — ubah sesuka hati ─────────────────────────────
 const CURSOR = {
@@ -49,6 +51,8 @@ export function CursorFollower() {
     const target = { x: -999, y: -999 };
     let isHovering = false;
     let isCardHovering = false;
+    let isForceHidden = false;
+    
 
     gsap.set(dot, { x: -999, y: -999, opacity: 0 });
     // Posisi vertikal pill dikunci -50% (center) lewat gsap supaya animasi x/scale
@@ -132,7 +136,9 @@ export function CursorFollower() {
     const onMove = (e: MouseEvent) => {
       target.x = e.clientX;
       target.y = e.clientY;
-      gsap.to(dot, { opacity: 1, duration: 0.3, overwrite: false });
+      if (!isForceHidden) {
+        gsap.to(dot, { opacity: 1, duration: 0.3, overwrite: false });
+      }
     };
 
     // ── Hover (elemen DOM biasa) ───────────────────────────────
@@ -158,6 +164,16 @@ export function CursorFollower() {
       else toCardHoverOff();
     };
 
+    const onCursorVisibility = (e: Event) => {
+      const detail = (e as CustomEvent<{ visible: boolean }>).detail;
+      isForceHidden = !(detail?.visible ?? true);
+      gsap.to(dot, {
+        opacity: isForceHidden ? 0 : 1,
+        duration: 0.2,
+        overwrite: "auto",
+      });
+    };
+
     // ── Click — kembali ke default, lalu hover lagi jika masih di atas elemen
     const onClick = (e: MouseEvent) => {
       toDefault();
@@ -173,8 +189,8 @@ export function CursorFollower() {
     // ── Sembunyikan saat keluar window ───────────────────────
     const onLeaveWindow = () => gsap.to(dot, { opacity: 0, duration: 0.2 });
     const onEnterWindow = () => {
+      if (isForceHidden) return;
       gsap.to(dot, { opacity: 1, duration: 0.2 });
-      // Pulihkan state yang benar saat kursor masuk kembali
       if (isCardHovering) toCardHoverOn();
       else if (isHovering) toHover();
       else toDefault();
@@ -196,7 +212,8 @@ export function CursorFollower() {
       document.removeEventListener("mouseover", onMouseOver);
       document.removeEventListener("mouseout", onMouseOut);
       document.removeEventListener("click", onClick);
-      window.removeEventListener(ORBIT_CARD_HOVER_EVENT, onOrbitCardHover);
+      window.addEventListener(ORBIT_CARD_HOVER_EVENT, onOrbitCardHover);
+      window.addEventListener(CURSOR_VISIBILITY_EVENT, onCursorVisibility);
     };
   }, []);
 

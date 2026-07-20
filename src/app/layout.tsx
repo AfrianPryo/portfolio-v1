@@ -23,7 +23,6 @@ export default function RootLayout({
     <html lang="en">
       <body className={`${manrope.variable} font-sans bg-black text-white antialiased`}>
         <CursorFollower />
-        {children}
         <Navbar />
         {children}
         {/* <Footer /> */}

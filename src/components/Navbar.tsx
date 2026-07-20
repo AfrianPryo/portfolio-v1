@@ -13,6 +13,7 @@ import {
 } from "react-icons/fa";
 import { gsap } from "@/lib/gsap";
 import { siteConfig } from "@/data/site-config";
+import Image from "next/image";
 
 const PANEL_MAX_WIDTH = 520;
 const PANEL_MAX_HEIGHT = 620;
@@ -64,7 +65,6 @@ export function Navbar() {
   const hasMountedRef = useRef(false);
   const [lang, setLang] = useState<"IDN" | "ENG">("IDN");
   const [soundOn, setSoundOn] = useState(true);
-  const [mode, setMode] = useState<"work" | "play">("work");
 
   useEffect(() => {
     isOpenRef.current = open;
@@ -387,11 +387,17 @@ export function Navbar() {
     <>
     <header
       ref={navRef}
-      className="fixed top-0 left-0 z-50 flex w-full items-center justify-between px-8 py-5 md:px-12 md:py-8"
+      className="pointer-events-none fixed top-0 left-0 z-40 flex w-full items-center justify-between px-8 py-5 md:px-12 md:py-8"
     >
-      <Link href="/" className="flex items-center gap-1 text-lg font-semibold tracking-tight text-white">
-        {siteConfig.name}
-        <span aria-hidden className="text-accent">↗</span>
+      <Link href="">
+        <Image
+          src="/images/logo.svg"
+          alt={siteConfig.name}
+          width={200}
+          height={200}
+          priority
+          className="h-11 w-auto"
+        />
       </Link>
 
       {/* dark backdrop — covers the FULL viewport (dvh/dvw guards mobile
@@ -437,19 +443,19 @@ export function Navbar() {
       <button
         type="button"
         onClick={() => setLang((prev) => (prev === "IDN" ? "ENG" : "IDN"))}
-        className="fixed top-4 right-[124px] z-30 flex h-12 items-center justify-center gap-1 px-4 md:top-8 md:right-[164px]"
+        className="pointer-events-auto fixed top-4 right-[124px] z-30 flex h-12 items-center justify-center gap-1 px-4 md:top-8 md:right-[164px]"
         aria-label="Switch language"
       >
         <span
-          className={`text-sm font-[500] tracking-tight transition-colors duration-200 ${
+          className={`text-base font-semibold tracking-tight transition-colors duration-200 ${
             lang === "IDN" ? "text-white" : "text-white/50"
           }`}
         >
           idn
         </span>
-        <span className="text-sm text-white/50">/</span>
+        <span className="text-base text-white/50">/</span>
         <span
-          className={`text-sm font-[500] tracking-tight transition-colors duration-200 ${
+          className={`text-base font-semibold tracking-tight transition-colors duration-200 ${
             lang === "ENG" ? "text-white" : "text-white/50"
           }`}
         >
@@ -477,7 +483,7 @@ export function Navbar() {
       <div
         ref={frameRef}
         style={{ width: PILL_SIZE.width, height: PILL_SIZE.height, borderRadius: PILL_RADIUS }}
-        className="fixed top-4 right-4 z-50 overflow-hidden md:top-8 md:right-12"
+        className="pointer-events-auto fixed top-4 right-4 z-50 overflow-hidden md:top-8 md:right-12"
       >
         {/* trigger label, visible only in pill state */}
         <button
@@ -590,37 +596,6 @@ export function Navbar() {
         {soundOn ? <FaVolumeUp size={18} /> : <FaVolumeMute size={18} />}
       </button>
 
-      {/* work/play toggle — top-center, sibling dari <header> (alasan
-          sama seperti tombol sound: header kena transform GSAP saat
-          entrance animation, jadi elemen fixed di dalamnya akan salah
-          posisi). Gaya visual mengikuti language switch: transparan,
-          teks putih, label aktif full-opacity & yang tidak aktif
-          diredupkan (text-white/50), dipisah oleh titik kecil bulat
-          seperti titik di sebelah tulisan "menu" pada pill. Fungsi
-          toggle-nya (switch antara mode work/play) akan disambungkan
-          belakangan; untuk saat ini hanya mengganti state & tampilan. */}
-      <button
-        type="button"
-        onClick={() => setMode((prev) => (prev === "work" ? "play" : "work"))}
-        className="fixed top-4 left-1/2 z-30 flex h-12 -translate-x-1/2 items-center justify-center gap-2 px-4 md:top-8"
-        aria-label="Switch work/play mode"
-      >
-        <span
-          className={`text-base font-[500] tracking-tight transition-colors duration-200 ${
-            mode === "work" ? "text-white" : "text-white/50"
-          }`}
-        >
-          works
-        </span>
-        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-white/60" />
-        <span
-          className={`text-base font-[500] tracking-tight transition-colors duration-200 ${
-            mode === "play" ? "text-white" : "text-white/50"
-          }`}
-        >
-          play
-        </span>
-      </button>
     </>
   );
 }

@@ -4,7 +4,9 @@ import { useCallback, useMemo, useRef } from "react";
 import { useFrame, useLoader, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
 import { gsap } from "@/lib/gsap";
+import { useTexture } from "@react-three/drei";
 import { ORBIT_CARD_HOVER_EVENT } from "../CursorFollower"; // sesuaikan path importnya
+
 
 interface OrbitCardProps {
   index: number;
@@ -65,7 +67,7 @@ export function OrbitCard({
   const cardHeightWorld = cardHeight;
   const cornerRadiusWorld = Math.min(cardWidthWorld, cardHeightWorld) * CORNER_ROUNDING_RATIO;
 
-  const texture = useLoader(THREE.TextureLoader, src);
+  const texture = useTexture(src);
   texture.colorSpace = THREE.SRGBColorSpace;
 
   // Alpha mask: canvas hitam-putih dengan rounded-rect putih, dipasang sebagai alphaMap.
@@ -237,6 +239,7 @@ export function OrbitCard({
       onPointerMove={handlePointerMove}
     >
       <meshStandardMaterial
+        key={src}
         map={texture}
         alphaMap={alphaMap ?? undefined}
         side={THREE.DoubleSide}

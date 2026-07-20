@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as THREE from "three";
@@ -30,6 +30,8 @@ interface OrbitCoreProps {
   glowColor?: string;
   glowIntensity?: number;
   corePosition?: [number, number, number];
+  /** Matikan entrance spin (putaran ekstra saat muncul), fade-in scale tetap jalan. Default true. */
+  enableEntranceSpin?: boolean;
 }
 
 function useChromeEnvMap() {
@@ -156,6 +158,7 @@ export function OrbitCore({
   glowColor = "rgba(150, 190, 255, 0.55)",
   glowIntensity = 1.4,
   corePosition = [0, 0, 0],
+  enableEntranceSpin = true,
 }: OrbitCoreProps) {
   const spinGroupRef = useRef<THREE.Group>(null);
   // Offset rotasi entrance (radian), meluruh dari beberapa putaran penuh ke 0.
@@ -245,9 +248,18 @@ export function OrbitCore({
         ease: "power2.out",
       });
     });
+
+    return () => {
+      gsap.killTweensOf(meshMaterials);
+      meshMaterials.forEach((mat) => {
+        const maybeTextured = mat as THREE.MeshStandardMaterial;
+        maybeTextured.map?.dispose();
+        mat.dispose();
+      });
+    };
   }, [model, envMap, chromeEnvMap, materialMode, tint]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const group = spinGroupRef.current;
     if (!group) return;
     gsap.set(group.scale, { x: 0, y: 0, z: 0 });
@@ -264,6 +276,10 @@ export function OrbitCore({
   // Entrance spin: beberapa putaran ekstra yang di-ease-out (cepat → melambat),
   // meluruh ke 0 lalu otomatis menyatu dengan rotasi live di useFrame.
   useEffect(() => {
+    if (!enableEntranceSpin) {
+      entranceSpinRef.current.extra = 0;
+      return;
+    }
     entranceSpinRef.current.extra = CORE_ENTRANCE_SPIN_TURNS * Math.PI * 2;
     gsap.to(entranceSpinRef.current, {
       extra: 0,
@@ -271,7 +287,7 @@ export function OrbitCore({
       delay: CORE_ENTRANCE_DELAY,
       ease: CORE_ENTRANCE_SPIN_EASE,
     });
-  }, []);
+  }, [enableEntranceSpin]);
 
   useFrame(() => {
     const group = spinGroupRef.current;
